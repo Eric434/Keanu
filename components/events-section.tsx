@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Calendar, MapPin, Ticket, ExternalLink, Users } from 'lucide-react'
 
 interface Event {
@@ -13,72 +13,43 @@ interface Event {
   ticket_price: number
   vip_price: number
   luma_event_url: string
+  image_url: string
   category: string
+  status: string
   capacity: number
   tickets_sold: number
 }
 
-const EVENTS: Event[] = [
-  {
-    id: 1,
-    title: 'John Wick: The Experience Live',
-    description: 'An immersive live event featuring Keanu Reeves for Q&A, behind-the-scenes footage, and exclusive screenings from the John Wick universe.',
-    event_date: '2026-05-15T19:00:00',
-    location: 'Los Angeles, CA',
-    venue: 'The Hollywood Bowl',
-    ticket_price: 89,
-    vip_price: 299,
-    luma_event_url: 'https://lu.ma/keanu-jw-experience',
-    category: 'Experience',
-    capacity: 5000,
-    tickets_sold: 3820,
-  },
-  {
-    id: 2,
-    title: 'BRZRKR Comic Book Signing',
-    description: 'Meet Keanu Reeves in person at an exclusive signing event for his hit comic series BRZRKR. Limited spots available.',
-    event_date: '2026-06-08T14:00:00',
-    location: 'New York, NY',
-    venue: 'Midtown Comics Times Square',
-    ticket_price: 45,
-    vip_price: 150,
-    luma_event_url: 'https://lu.ma/keanu-brzrkr-signing',
-    category: 'Signing',
-    capacity: 200,
-    tickets_sold: 162,
-  },
-  {
-    id: 3,
-    title: 'Matrix 25th Anniversary Gala',
-    description: 'Celebrate 25 years of The Matrix with Keanu Reeves at this exclusive black-tie gala event, featuring special panel discussions and a rare screening.',
-    event_date: '2026-07-20T18:00:00',
-    location: 'San Francisco, CA',
-    venue: 'City Hall',
-    ticket_price: 199,
-    vip_price: 599,
-    luma_event_url: 'https://lu.ma/keanu-matrix-gala',
-    category: 'Gala',
-    capacity: 800,
-    tickets_sold: 541,
-  },
-  {
-    id: 4,
-    title: 'Arch Motorcycle Launch Event',
-    description: 'Be among the first to experience the new ARCH Motorcycle model alongside Keanu Reeves at this exclusive launch event.',
-    event_date: '2026-08-10T11:00:00',
-    location: 'Austin, TX',
-    venue: 'Circuit of The Americas',
-    ticket_price: 125,
-    vip_price: 450,
-    luma_event_url: 'https://lu.ma/keanu-arch-launch',
-    category: 'Launch',
-    capacity: 350,
-    tickets_sold: 198,
-  },
-]
+interface RegisterForm {
+  full_name: string
+  email: string
+  ticket_type: 'general' | 'vip'
+  quantity: number
+}
 
 export default function EventsSection() {
+  const [events, setEvents] = useState<Event[]>([])
+  const [loading, setLoading] = useState(true)
   const [selectedEvent, setSelectedEvent] = useState<Event | null>(null)
+  const [form, setForm] = useState<RegisterForm>({
+    full_name: '',
+    email: '',
+    ticket_type: 'general',
+    quantity: 1,
+  })
+  const [submitting, setSubmitting] = useState(false)
+  const [success, setSuccess] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    fetch('/api/events')
+      .then((r) => r.json())
+      .then((data) => {
+        setEvents(Array.isArray(data) ? data : [])
+        setLoading(false)
+      })
+      .catch(() => setLoading(false))
+  }, [])
 
   const formatDate = (dateStr: string) => {
     const d = new Date(dateStr)
@@ -91,8 +62,46 @@ export default function EventsSection() {
     }
   }
 
+  const totalPrice = () => {
+    if (!selectedEvent) return 0
+    const price = form.ticket_type === 'vip' ? selectedEvent.vip_price : selectedEvent.ticket_price
+    return (price * form.quantity).toFixed(2)
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selectedEvent) return
+    setSubmitting(true)
+    setError('')
+    try {
+      const res = await fetch('/api/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          event_id: selectedEvent.id,
+          ...form,
+          total_amount: parseFloat(totalPrice()),
+        }),
+      })
+      const data = await res.json()
+      if (data.success) {
+        setSuccess(true)
+        setTimeout(() => {
+          setSelectedEvent(null)
+          setSuccess(false)
+          setForm({ full_name: '', email: '', ticket_type: 'general', quantity: 1 })
+        }, 3000)
+      } else {
+        setError(data.error || 'Registration failed. Please try again.')
+      }
+    } catch {
+      setError('Something went wrong. Please try again.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   const spotsLeft = (event: Event) => event.capacity - event.tickets_sold
-  const soldPct = (event: Event) => Math.round((event.tickets_sold / event.capacity) * 100)
 
   return (
     <section id="events" className="py-24 bg-black">
@@ -104,134 +113,214 @@ export default function EventsSection() {
           <div className="w-16 h-px bg-white/20 mx-auto" />
         </div>
 
-        <div className="space-y-6">
-          {EVENTS.map((event) => {
-            const date = formatDate(event.event_date)
-            const sold = spotsLeft(event)
-            const pct = soldPct(event)
+        {loading ? (
+          <div className="flex justify-center py-20">
+            <div className="w-8 h-8 border border-white/20 border-t-white/80 rounded-full animate-spin" />
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {events.map((event) => {
+              const date = formatDate(event.event_date)
+              const sold = spotsLeft(event)
+              const soldPct = Math.round((event.tickets_sold / event.capacity) * 100)
+              return (
+                <div
+                  key={event.id}
+                  className="group border border-white/10 hover:border-white/30 transition-all duration-300 bg-white/[0.02] hover:bg-white/[0.04]"
+                >
+                  <div className="grid grid-cols-1 md:grid-cols-[120px_1fr_auto] gap-0">
+                    {/* Date block */}
+                    <div className="flex md:flex-col items-center justify-center gap-3 md:gap-1 p-6 md:border-r border-white/10 bg-white/[0.03]">
+                      <span className="text-4xl font-thin text-white">{date.day}</span>
+                      <span className="text-white/50 text-sm tracking-wider">{date.month}</span>
+                      <span className="text-white/30 text-xs">{date.year}</span>
+                    </div>
 
-            return (
-              <div
-                key={event.id}
-                className="group border border-white/10 hover:border-white/30 transition-all duration-300 bg-white/[0.02] hover:bg-white/[0.04]"
-              >
-                <div className="grid grid-cols-1 md:grid-cols-[120px_1fr_auto] gap-0">
-                  {/* Date block */}
-                  <div className="flex md:flex-col items-center justify-center gap-3 md:gap-1 p-6 md:border-r border-white/10 bg-white/[0.03]">
-                    <span className="text-4xl font-thin text-white">{date.day}</span>
-                    <span className="text-white/50 text-sm tracking-wider">{date.month}</span>
-                    <span className="text-white/30 text-xs">{date.year}</span>
-                  </div>
+                    {/* Event info */}
+                    <div className="p-6 md:p-8">
+                      <div className="flex items-center gap-3 mb-3">
+                        <span className="text-xs tracking-widest uppercase text-white/40 border border-white/20 px-2 py-0.5">
+                          {event.category}
+                        </span>
+                        <span className={`text-xs tracking-widest uppercase ${sold < 50 ? 'text-red-400' : 'text-green-400'}`}>
+                          {sold} spots left
+                        </span>
+                      </div>
+                      <h3 className="text-2xl font-light text-white mb-2">{event.title}</h3>
+                      <p className="text-white/50 text-sm leading-relaxed mb-4 max-w-2xl">{event.description}</p>
+                      <div className="flex flex-wrap gap-4 text-white/40 text-sm">
+                        <span className="flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5" />
+                          {event.venue}, {event.location}
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                          <Calendar className="w-3.5 h-3.5" />
+                          {date.time}
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                          <Users className="w-3.5 h-3.5" />
+                          {soldPct}% filled
+                        </span>
+                      </div>
 
-                  {/* Event info */}
-                  <div className="p-6 md:p-8">
-                    <div className="flex items-center gap-3 mb-3">
-                      <span className="text-xs tracking-widest uppercase text-white/40 border border-white/20 px-2 py-0.5">
-                        {event.category}
-                      </span>
-                      <span className={`text-xs tracking-widest uppercase ${sold < 50 ? 'text-red-400' : 'text-green-400'}`}>
-                        {sold} spots left
-                      </span>
+                      {/* Sold progress bar */}
+                      <div className="mt-4 w-full max-w-xs h-px bg-white/10 relative">
+                        <div
+                          className="absolute top-0 left-0 h-full bg-white/50 transition-all"
+                          style={{ width: `${soldPct}%` }}
+                        />
+                      </div>
                     </div>
-                    <h3 className="text-2xl font-light text-white mb-2">{event.title}</h3>
-                    <p className="text-white/50 text-sm leading-relaxed mb-4 max-w-2xl">{event.description}</p>
-                    <div className="flex flex-wrap gap-4 text-white/40 text-sm">
-                      <span className="flex items-center gap-1.5">
-                        <MapPin className="w-3.5 h-3.5" />
-                        {event.venue}, {event.location}
-                      </span>
-                      <span className="flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5" />
-                        {date.time}
-                      </span>
-                      <span className="flex items-center gap-1.5">
-                        <Users className="w-3.5 h-3.5" />
-                        {pct}% filled
-                      </span>
-                    </div>
-                    <div className="mt-4 w-full max-w-xs h-px bg-white/10 relative">
-                      <div
-                        className="absolute top-0 left-0 h-full bg-white/50 transition-all"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
 
-                  {/* Pricing & actions */}
-                  <div className="p-6 md:p-8 border-t md:border-t-0 md:border-l border-white/10 flex flex-col justify-center gap-4 min-w-[200px]">
-                    <div>
-                      <p className="text-white/30 text-xs tracking-widest uppercase mb-1">From</p>
-                      <p className="text-white text-2xl font-thin">${event.ticket_price}</p>
-                      <p className="text-white/40 text-xs">VIP from ${event.vip_price}</p>
+                    {/* Pricing & actions */}
+                    <div className="p-6 md:p-8 border-t md:border-t-0 md:border-l border-white/10 flex flex-col justify-center gap-4 min-w-[200px]">
+                      <div>
+                        <p className="text-white/30 text-xs tracking-widest uppercase mb-1">From</p>
+                        <p className="text-white text-2xl font-thin">${event.ticket_price}</p>
+                        <p className="text-white/40 text-xs">VIP from ${event.vip_price}</p>
+                      </div>
+                      <button
+                        onClick={() => { setSelectedEvent(event); setSuccess(false); setError('') }}
+                        className="px-6 py-2.5 bg-white text-black text-sm font-medium tracking-widest uppercase hover:bg-white/90 transition-colors flex items-center justify-center gap-2"
+                      >
+                        <Ticket className="w-4 h-4" />
+                        Get Tickets
+                      </button>
+                      {event.luma_event_url && (
+                        <a
+                          href={event.luma_event_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-6 py-2.5 border border-white/20 text-white/60 text-sm tracking-widest uppercase hover:border-white/40 hover:text-white/80 transition-colors flex items-center justify-center gap-2"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                          View on Luma
+                        </a>
+                      )}
                     </div>
-                    <button
-                      onClick={() => setSelectedEvent(event)}
-                      className="px-6 py-2.5 bg-white text-black text-sm font-medium tracking-widest uppercase hover:bg-white/90 transition-colors flex items-center justify-center gap-2"
-                    >
-                      <Ticket className="w-4 h-4" />
-                      Get Tickets
-                    </button>
-                    <a
-                      href={event.luma_event_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-6 py-2.5 border border-white/20 text-white/60 text-sm tracking-widest uppercase hover:border-white/40 hover:text-white/80 transition-colors flex items-center justify-center gap-2"
-                    >
-                      <ExternalLink className="w-4 h-4" />
-                      View on Luma
-                    </a>
                   </div>
                 </div>
-              </div>
-            )
-          })}
-        </div>
+              )
+            })}
+          </div>
+        )}
       </div>
 
-      {/* Ticket options modal — links out to Luma */}
+      {/* Registration Modal */}
       {selectedEvent && (
-        <div
-          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
-          onClick={(e) => { if (e.target === e.currentTarget) setSelectedEvent(null) }}
-        >
-          <div className="bg-[#0a0a0a] border border-white/10 max-w-md w-full p-8">
-            <button
-              onClick={() => setSelectedEvent(null)}
-              className="text-white/30 hover:text-white/60 text-xs tracking-widest uppercase mb-6 flex items-center gap-1 transition-colors"
-            >
-              ← Close
-            </button>
+        <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4" onClick={(e) => { if (e.target === e.currentTarget) setSelectedEvent(null) }}>
+          <div className="bg-[#0a0a0a] border border-white/10 max-w-lg w-full p-8">
+            {success ? (
+              <div className="text-center py-8">
+                <div className="w-16 h-16 border-2 border-white/30 rounded-full flex items-center justify-center mx-auto mb-4">
+                  <svg className="w-8 h-8 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M5 13l4 4L19 7" />
+                  </svg>
+                </div>
+                <h3 className="text-2xl font-thin text-white mb-2">You're In</h3>
+                <p className="text-white/50 text-sm">Confirmation sent to {form.email}</p>
+              </div>
+            ) : (
+              <>
+                <div className="mb-6">
+                  <p className="text-white/40 tracking-widest text-xs uppercase mb-1">{selectedEvent.category}</p>
+                  <h3 className="text-2xl font-thin text-white">{selectedEvent.title}</h3>
+                  <p className="text-white/40 text-sm mt-1">
+                    {formatDate(selectedEvent.event_date).full} · {selectedEvent.venue}
+                  </p>
+                </div>
 
-            <p className="text-white/40 tracking-widest text-xs uppercase mb-1">{selectedEvent.category}</p>
-            <h3 className="text-2xl font-thin text-white mb-1">{selectedEvent.title}</h3>
-            <p className="text-white/40 text-sm mb-8">
-              {formatDate(selectedEvent.event_date).full} · {selectedEvent.venue}
-            </p>
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div>
+                    <label className="block text-white/50 text-xs tracking-widest uppercase mb-1.5">Full Name</label>
+                    <input
+                      type="text"
+                      required
+                      value={form.full_name}
+                      onChange={(e) => setForm({ ...form, full_name: e.target.value })}
+                      className="w-full bg-white/5 border border-white/10 text-white px-4 py-2.5 text-sm focus:outline-none focus:border-white/30 transition-colors"
+                      placeholder="John Wick"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-white/50 text-xs tracking-widest uppercase mb-1.5">Email</label>
+                    <input
+                      type="email"
+                      required
+                      value={form.email}
+                      onChange={(e) => setForm({ ...form, email: e.target.value })}
+                      className="w-full bg-white/5 border border-white/10 text-white px-4 py-2.5 text-sm focus:outline-none focus:border-white/30 transition-colors"
+                      placeholder="you@email.com"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-white/50 text-xs tracking-widest uppercase mb-1.5">Ticket Type</label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, ticket_type: 'general' })}
+                        className={`p-3 border text-sm transition-colors ${form.ticket_type === 'general' ? 'border-white bg-white/10 text-white' : 'border-white/10 text-white/50 hover:border-white/30'}`}
+                      >
+                        <div className="font-medium">General</div>
+                        <div className="text-xs mt-0.5 opacity-70">${selectedEvent.ticket_price}</div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, ticket_type: 'vip' })}
+                        className={`p-3 border text-sm transition-colors ${form.ticket_type === 'vip' ? 'border-white bg-white/10 text-white' : 'border-white/10 text-white/50 hover:border-white/30'}`}
+                      >
+                        <div className="font-medium">VIP</div>
+                        <div className="text-xs mt-0.5 opacity-70">${selectedEvent.vip_price}</div>
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-white/50 text-xs tracking-widest uppercase mb-1.5">Quantity</label>
+                    <select
+                      value={form.quantity}
+                      onChange={(e) => setForm({ ...form, quantity: parseInt(e.target.value) })}
+                      className="w-full bg-white/5 border border-white/10 text-white px-4 py-2.5 text-sm focus:outline-none focus:border-white/30 transition-colors"
+                    >
+                      {[1, 2, 3, 4, 5, 6].map((n) => (
+                        <option key={n} value={n} className="bg-black">{n} ticket{n > 1 ? 's' : ''}</option>
+                      ))}
+                    </select>
+                  </div>
 
-            <div className="space-y-3">
-              <a
-                href={selectedEvent.luma_event_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full px-6 py-4 bg-white text-black text-sm font-medium tracking-widest uppercase hover:bg-white/90 transition-colors flex items-center justify-between"
-              >
-                <span>General — ${selectedEvent.ticket_price}</span>
-                <ExternalLink className="w-4 h-4" />
-              </a>
-              <a
-                href={selectedEvent.luma_event_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full px-6 py-4 border border-white/20 text-white text-sm font-medium tracking-widest uppercase hover:border-white/40 transition-colors flex items-center justify-between"
-              >
-                <span>VIP — ${selectedEvent.vip_price}</span>
-                <ExternalLink className="w-4 h-4" />
-              </a>
-            </div>
+                  {error && <p className="text-red-400 text-sm">{error}</p>}
 
-            <p className="text-white/20 text-xs text-center mt-6 tracking-wider">
-              Tickets fulfilled by Luma
-            </p>
+                  <div className="border-t border-white/10 pt-4 flex items-center justify-between">
+                    <div>
+                      <p className="text-white/30 text-xs tracking-widest uppercase">Total</p>
+                      <p className="text-white text-xl font-thin">${totalPrice()}</p>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="px-8 py-2.5 bg-white text-black text-sm font-medium tracking-widest uppercase hover:bg-white/90 transition-colors disabled:opacity-50"
+                    >
+                      {submitting ? 'Processing...' : 'Reserve'}
+                    </button>
+                  </div>
+                </form>
+
+                {/* Luma link inside modal */}
+                {selectedEvent.luma_event_url && (
+                  <div className="mt-4 pt-4 border-t border-white/10 text-center">
+                    <p className="text-white/30 text-xs mb-2">Also available on</p>
+                    <a
+                      href={selectedEvent.luma_event_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-white/50 text-xs hover:text-white/80 transition-colors tracking-widest uppercase"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      Luma Events
+                    </a>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}

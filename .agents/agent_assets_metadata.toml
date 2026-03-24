@@ -1,8 +1,0 @@
-uploads = []
-generated = []
-
-[[outputs]]
-id = "0qwKBUprTZUK6ciLn1XDQ"
-uri = "file://zipFile.zip"
-type = "unspecified"
-title = "Website Files"
